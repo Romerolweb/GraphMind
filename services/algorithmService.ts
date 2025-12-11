@@ -46,6 +46,33 @@ const reconstructPath = (prev: Map<string, string | null>, endId: string): strin
     return path;
 };
 
+// Helper: Run BFS just to check connectivity (returns boolean)
+const checkConnectivity = (data: GraphData, startId: string, endId: string, directed: boolean): boolean => {
+    const path = bfsShortestPath(data, startId, endId, directed);
+    return path.length > 0;
+};
+
+// DIAGNOSTIC TOOL
+export const diagnosePathFailure = (data: GraphData, startId: string, endId: string, directed: boolean): string | null => {
+    // 1. Check if nodes actally exist in data
+    const startExists = data.nodes.some(n => n.id === startId);
+    const endExists = data.nodes.some(n => n.id === endId);
+
+    if (!startExists || !endExists) return "One or both selected nodes do not exist in the graph data.";
+    
+    // 2. If we were running in Directed mode, check if Undirected works
+    if (directed) {
+        const canReachUndirected = checkConnectivity(data, startId, endId, false);
+        if (canReachUndirected) {
+            return "Nodes are connected, but the direction of the arrows prevents flow. The path is 'upstream'. Try enabling 'Treat as Undirected'.";
+        }
+    }
+
+    // 3. If undirected also fails, they are in separate clusters
+    return "These nodes appear to be in completely separate, disconnected groups (islands). There is no link chain connecting them.";
+};
+
+
 // DFS: Depth-First Search
 export const dfsPath = (data: GraphData, startId: string, endId: string, directed: boolean = true): string[] => {
     const adj = buildAdjacencyList(data, directed);
@@ -196,51 +223,45 @@ export const astarShortestPath = (data: GraphData, startId: string, endId: strin
     return [];
 };
 
-// Longest Path (DAG only) - Critical Path
-export const findLongestPathDAG = (data: GraphData, startId: string, endId: string): string[] => {
-    const adj = buildAdjacencyList(data, true);
-    const memo = new Map<string, string[]>();
-    const visiting = new Set<string>();
+// Longest Path (Backtracking DFS)
+// Finds the longest SIMPLE path (no repeated nodes) between two nodes.
+// Works for cyclic graphs by keeping track of visited nodes in the current recursion stack.
+export const findLongestPath = (data: GraphData, startId: string, endId: string): string[] => {
+    const adj = buildAdjacencyList(data, true); // Typically longest path is relevant for directed flow
+    let maxPath: string[] = [];
+    
+    // Safety break to prevent browser freezing on very complex graphs
+    let iterations = 0;
+    const MAX_ITERATIONS = 50000; 
 
-    const dfs = (curr: string): string[] => {
-        if (curr === endId) return [curr];
-        if (memo.has(curr)) return memo.get(curr)!;
-        
-        if (visiting.has(curr)) {
-            throw new Error("Cycle detected! Longest path is undefined for cyclic graphs.");
+    const dfs = (current: string, path: string[], visited: Set<string>) => {
+        iterations++;
+        if (iterations > MAX_ITERATIONS) return;
+
+        if (current === endId) {
+            if (path.length > maxPath.length) {
+                maxPath = [...path];
+            }
+            return;
         }
+
+        const neighbors = adj[current] || [];
+        // Sort neighbors? No heuristic for longest path easily available without exhaustive search.
         
-        visiting.add(curr);
-        
-        let maxPath: string[] = [];
-        
-        const neighbors = adj[curr] || [];
         for (const edge of neighbors) {
-            try {
-                const pathFromChild = dfs(edge.target);
-                if (pathFromChild.length > 0 && pathFromChild.length > maxPath.length) {
-                    maxPath = pathFromChild;
-                }
-            } catch (e) {
-                throw e;
+            if (!visited.has(edge.target)) {
+                visited.add(edge.target);
+                path.push(edge.target);
+                
+                dfs(edge.target, path, visited);
+                
+                // Backtrack
+                path.pop();
+                visited.delete(edge.target);
             }
         }
-        
-        visiting.delete(curr);
-        
-        const result = maxPath.length > 0 ? [curr, ...maxPath] : [];
-        memo.set(curr, result);
-        return result;
     };
 
-    try {
-        const path = dfs(startId);
-        if (path.length > 0 && path[path.length - 1] === endId) {
-            return path;
-        }
-        return [];
-    } catch (e) {
-        console.error(e);
-        throw e;
-    }
+    dfs(startId, [startId], new Set([startId]));
+    return maxPath;
 };

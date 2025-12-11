@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { Play, ArrowRight, TrendingUp, Zap, X, ArrowUpDown, Trash2, CheckSquare, Square, Info, AlertTriangle, Compass, Route } from 'lucide-react';
+import { Play, ArrowRight, TrendingUp, Zap, X, ArrowUpDown, Trash2, CheckSquare, Square, Info, AlertTriangle, Compass, Route, Lightbulb } from 'lucide-react';
 import { GraphData, GraphTheme } from '../types';
-import { bfsShortestPath, dijkstraShortestPath, findLongestPathDAG, dfsPath, astarShortestPath } from '../services/algorithmService';
+import { bfsShortestPath, dijkstraShortestPath, findLongestPath, dfsPath, astarShortestPath, diagnosePathFailure } from '../services/algorithmService';
 
 interface AnalysisPanelProps {
   data: GraphData;
@@ -44,11 +44,11 @@ const ALGO_INFO = {
         rules: ["Weighted + Heuristic.", "Faster than Dijkstra for maps."]
     },
     longest: {
-        title: "Longest Path (Critical Path)",
+        title: "Longest Simple Path",
         subtitle: "Max Duration",
-        description: "Finds the longest sequence of dependent steps. In project management, this identifies the 'Critical Path'.",
-        bestFor: "Project management, dependency bottlenecks.",
-        rules: ["DAG Only (No Cycles).", "Directed only."]
+        description: "Uses Backtracking DFS to find the longest route without repeating nodes. This allows it to work on cyclic graphs (unlike topological sort) but is computationally heavier.",
+        bestFor: "Project management critical paths, analyzing maximum exposure.",
+        rules: ["Computationally expensive.", "Directed only.", "Handles cycles safely."]
     }
 };
 
@@ -57,6 +57,7 @@ const AnalysisPanel: React.FC<AnalysisPanelProps> = ({
 }) => {
   const [result, setResult] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [diagnostic, setDiagnostic] = useState<string | null>(null);
   const [isUndirected, setIsUndirected] = useState(false);
   const [activeInfo, setActiveInfo] = useState<keyof typeof ALGO_INFO | null>(null);
 
@@ -64,6 +65,7 @@ const AnalysisPanel: React.FC<AnalysisPanelProps> = ({
   useEffect(() => {
     setResult(null);
     setError(null);
+    setDiagnostic(null);
     onPathFound([]);
   }, [startNode, endNode]);
 
@@ -74,6 +76,7 @@ const AnalysisPanel: React.FC<AnalysisPanelProps> = ({
       }
       
       setError(null);
+      setDiagnostic(null);
       let path: string[] = [];
 
       try {
@@ -87,16 +90,20 @@ const AnalysisPanel: React.FC<AnalysisPanelProps> = ({
               path = astarShortestPath(data, startNode, endNode, !isUndirected);
           } else {
               if (isUndirected) {
-                  setError("Longest Path (DAG) requires Directed graph.");
+                  setError("Longest Path requires Directed graph mode.");
                   return;
               }
-              path = findLongestPathDAG(data, startNode, endNode);
+              path = findLongestPath(data, startNode, endNode);
           }
 
           if (path.length === 0) {
               setError("No path found between selected nodes.");
               setResult(null);
               onPathFound([]);
+              
+              // Run Diagnostics
+              const reason = diagnosePathFailure(data, startNode, endNode, !isUndirected);
+              setDiagnostic(reason);
           } else {
               setResult(path);
               onPathFound(path);
@@ -118,6 +125,7 @@ const AnalysisPanel: React.FC<AnalysisPanelProps> = ({
       setEndNode('');
       setResult(null);
       setError(null);
+      setDiagnostic(null);
       onPathFound([]);
       setActiveInfo(null);
   };
@@ -271,9 +279,19 @@ const AnalysisPanel: React.FC<AnalysisPanelProps> = ({
           )}
 
           {error && (
-              <div className="p-3 rounded bg-red-500/20 text-red-200 text-xs border border-red-500/30 flex items-start gap-2">
-                  <AlertTriangle size={14} className="shrink-0 mt-0.5" />
-                  {error}
+              <div className="space-y-2">
+                  <div className="p-3 rounded bg-red-500/20 text-red-200 text-xs border border-red-500/30 flex items-start gap-2">
+                      <AlertTriangle size={14} className="shrink-0 mt-0.5" />
+                      {error}
+                  </div>
+                  {diagnostic && (
+                      <div className="p-3 rounded bg-yellow-500/10 text-yellow-200 text-xs border border-yellow-500/20 flex items-start gap-2 animate-in fade-in">
+                          <Lightbulb size={14} className="shrink-0 mt-0.5 text-yellow-400" />
+                          <div className="flex-1">
+                              <strong>Insight:</strong> {diagnostic}
+                          </div>
+                      </div>
+                  )}
               </div>
           )}
 

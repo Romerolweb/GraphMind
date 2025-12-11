@@ -147,7 +147,12 @@ const convertToGraph = (data: any): GraphData => {
 
   const addNode = (id: string, group: string = 'default', raw?: any) => {
     if (!nodeSet.has(id)) {
-      nodes.push({ id, group, val: 5, data: raw });
+      // Preserve metadata if present in raw
+      const node: GraphNode = { id, group, val: 5, data: raw };
+      if (raw && raw.metadata) {
+          node.metadata = raw.metadata;
+      }
+      nodes.push(node);
       nodeSet.add(id);
     }
   };
@@ -178,7 +183,9 @@ const convertToGraph = (data: any): GraphData => {
                         source: l.source, 
                         target: l.target,
                         type: l.type || 'dependency',
-                        value: l.value 
+                        value: l.value,
+                        metadata: l.metadata, // Preserve metadata
+                        label: l.label // Preserve label
                     });
                 }
             });

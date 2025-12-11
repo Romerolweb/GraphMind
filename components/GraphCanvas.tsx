@@ -1,5 +1,18 @@
-import React, { useEffect, useRef } from 'react';
-import * as d3 from 'd3';
+import React, { useEffect, useRef, useState } from 'react';
+import { 
+    select, 
+    zoom as d3Zoom, 
+    forceSimulation, 
+    forceLink, 
+    forceManyBody, 
+    forceCenter, 
+    forceCollide, 
+    drag, 
+    stratify, 
+    tree as d3Tree, 
+    linkHorizontal,
+    Simulation
+} from 'd3';
 import { GraphData, GraphNode, GraphLink, GraphTheme, LayoutType } from '../types';
 import { DARK_THEME } from '../constants';
 
@@ -15,6 +28,7 @@ interface GraphCanvasProps {
   onNodeRightClick: (node: GraphNode, x: number, y: number) => void;
   onBackgroundClick: () => void;
   onNodeHover?: (node: GraphNode | null) => void;
+  onLinkCreate?: (sourceId: string, targetId: string) => void;
 }
 
 const GraphCanvas: React.FC<GraphCanvasProps> = ({ 
@@ -28,10 +42,16 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({
   onNodeClick, 
   onNodeRightClick,
   onBackgroundClick,
-  onNodeHover
+  onNodeHover,
+  onLinkCreate
 }) => {
   const svgRef = useRef<SVGSVGElement>(null);
-  const simulationRef = useRef<d3.Simulation<GraphNode, GraphLink> | null>(null);
+  const simulationRef = useRef<Simulation<GraphNode, GraphLink> | null>(null);
+
+  // Linking State
+  const [isLinking, setIsLinking] = useState(false);
+  const [tempLinkSource, setTempLinkSource] = useState<{ x: number, y: number } | null>(null);
+  const [tempLinkTarget, setTempLinkTarget] = useState<{ x: number, y: number } | null>(null);
 
   // Helper to check if a node matches search
   const isMatch = (node: GraphNode | string | undefined, query: string) => {
@@ -57,7 +77,6 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({
       const sId = typeof d.source === 'object' ? d.source.id : d.source as string;
       const tId = typeof d.target === 'object' ? d.target.id : d.target as string;
       
-      // Check if both nodes are in path AND they are adjacent in the path sequence
       const sIndex = highlightedPath.indexOf(sId);
       const tIndex = highlightedPath.indexOf(tId);
       
@@ -65,87 +84,161 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({
       return Math.abs(sIndex - tIndex) === 1;
   };
 
+  // PROVENANCE LOGIC
+  const getNodeColor = (d: GraphNode) => {
+      if (!d) return theme.nodeColor(d);
+      if (d.metadata?.creator === 'ai') return theme.aiNodeColor;
+      if (d.metadata?.creator === 'human') return theme.humanNodeColor;
+      return theme.nodeColor(d);
+  };
+
   useEffect(() => {
     if (!svgRef.current) return;
 
-    const svg = d3.select(svgRef.current);
-    svg.selectAll("*").remove(); // Clear previous render
+    const svg = select(svgRef.current);
+    svg.selectAll("*").remove(); 
 
-    // 1. Background
+    // Background
     svg.append("rect")
       .attr("width", "100%")
       .attr("height", "100%")
       .attr("fill", theme.backgroundColor);
 
-    // 2. Markers (Arrows) - UPDATED: Made smaller and cleaner
+    // Markers
     const defs = svg.append("defs");
     
+    // Increased Marker Size for better visibility
+    const MARKER_SIZE = 6; // increased from 4
+    const REFX = 24; // adjusted for larger node radius + marker
+
     // Standard Arrow
     defs.append("marker")
       .attr("id", "arrowhead")
       .attr("viewBox", "0 -5 10 10")
-      .attr("refX", 22) // Pushed back to not overlap node edge (Assuming radius ~12)
+      .attr("refX", REFX)
       .attr("refY", 0)
-      .attr("markerWidth", 4) // Smaller width
-      .attr("markerHeight", 4) // Smaller height
+      .attr("markerWidth", MARKER_SIZE)
+      .attr("markerHeight", MARKER_SIZE)
       .attr("orient", "auto")
       .append("path")
       .attr("d", "M0,-5L10,0L0,5")
       .attr("fill", theme.linkColor)
-      .attr("fill-opacity", 0.8);
+      .attr("fill-opacity", 1); // Full opacity
+      
+    // AI Arrow (Blue)
+    defs.append("marker")
+      .attr("id", "arrowhead-ai")
+      .attr("viewBox", "0 -5 10 10")
+      .attr("refX", REFX)
+      .attr("refY", 0)
+      .attr("markerWidth", MARKER_SIZE)
+      .attr("markerHeight", MARKER_SIZE)
+      .attr("orient", "auto")
+      .append("path")
+      .attr("d", "M0,-5L10,0L0,5")
+      .attr("fill", theme.aiNodeColor)
+      .attr("fill-opacity", 1);
+
+    // Human Arrow (Orange)
+    defs.append("marker")
+      .attr("id", "arrowhead-human")
+      .attr("viewBox", "0 -5 10 10")
+      .attr("refX", REFX)
+      .attr("refY", 0)
+      .attr("markerWidth", MARKER_SIZE)
+      .attr("markerHeight", MARKER_SIZE)
+      .attr("orient", "auto")
+      .append("path")
+      .attr("d", "M0,-5L10,0L0,5")
+      .attr("fill", theme.humanNodeColor)
+      .attr("fill-opacity", 1);
       
     // Highlight Arrow
     defs.append("marker")
       .attr("id", "arrowhead-highlight")
       .attr("viewBox", "0 -5 10 10")
-      .attr("refX", 22)
+      .attr("refX", REFX)
       .attr("refY", 0)
-      .attr("markerWidth", 5)
-      .attr("markerHeight", 5)
+      .attr("markerWidth", MARKER_SIZE)
+      .attr("markerHeight", MARKER_SIZE)
       .attr("orient", "auto")
       .append("path")
       .attr("d", "M0,-5L10,0L0,5")
-      .attr("fill", "#a855f7") // Purple-500
+      .attr("fill", "#a855f7") 
       .attr("fill-opacity", 1);
-      
-    // Dependency Arrow (Dashed style usually)
-    defs.append("marker")
-      .attr("id", "arrowhead-dep")
-      .attr("viewBox", "0 -5 10 10")
-      .attr("refX", 22)
-      .attr("refY", 0)
-      .attr("markerWidth", 4)
-      .attr("markerHeight", 4)
-      .attr("orient", "auto")
-      .append("path")
-      .attr("d", "M0,-5L10,0L0,5")
-      .attr("fill", theme.linkColor) 
-      .attr("fill-opacity", 0.5);
 
     const mainGroup = svg.append("g");
-
-    const zoom = d3.zoom<SVGSVGElement, unknown>()
+    
+    // Zoom Behavior
+    const zoom = d3Zoom<SVGSVGElement, unknown>()
       .scaleExtent([0.1, 4])
       .on("zoom", (event) => {
         mainGroup.attr("transform", event.transform);
       });
-    svg.call(zoom);
+    
+    // Only enable zoom if NOT linking
+    if (!isLinking) {
+        svg.call(zoom);
+    } else {
+        svg.on(".zoom", null);
+    }
 
     // --- Layout Logic ---
     let nodes = (data.nodes || []).map(d => Object.create(d)) as GraphNode[];
     let links = (data.links || []).filter(l => l && l.source && l.target).map(d => Object.create(d)) as GraphLink[];
 
-    const linkSelection = mainGroup.append("g")
-      .attr("stroke", theme.linkColor)
+    const linkGroup = mainGroup.append("g").attr("class", "links");
+    
+    const linkPath = linkGroup
       .selectAll("path")
       .data(links)
       .join("path")
       .attr("fill", "none")
-      // UPDATED: Constant stroke width (cleaner), unless highlighted later
-      .attr("stroke-width", 1.5) 
-      .attr("stroke-dasharray", d => d.type === 'dependency' ? "4,4" : "0")
-      .attr("stroke-opacity", d => d.type === 'dependency' ? 0.4 : 0.6)
-      .attr("marker-end", d => d.type === 'dependency' ? "url(#arrowhead-dep)" : "url(#arrowhead)");
+      .attr("stroke-width", 1.5) // Kept visible but not overwhelming
+      .attr("stroke", d => {
+          if (d?.metadata?.creator === 'ai') return theme.aiNodeColor;
+          if (d?.metadata?.creator === 'human') return theme.humanNodeColor;
+          return theme.linkColor;
+      })
+      .attr("stroke-dasharray", d => {
+           if (d?.metadata?.creator === 'human') return "4,2"; 
+           return d.type === 'dependency' ? "4,4" : "0";
+      })
+      .attr("stroke-opacity", d => d.metadata ? 0.9 : (d.type === 'dependency' ? 0.6 : 0.8)) // Increased opacity
+      .attr("marker-end", d => {
+          if (d?.metadata?.creator === 'ai') return "url(#arrowhead-ai)";
+          if (d?.metadata?.creator === 'human') return "url(#arrowhead-human)";
+          return d.type === 'dependency' ? "url(#arrowhead)" : "url(#arrowhead)"; 
+      });
+
+    // Semantic Edge Labels (Predicates)
+    const linkLabel = linkGroup
+        .selectAll("text")
+        .data(links.filter(l => l.label)) 
+        .join("text")
+        .text(d => d.label || "")
+        .attr("font-size", "9px")
+        .attr("font-weight", "bold")
+        .attr("font-family", theme.fontFamily)
+        .attr("fill", theme.textColor)
+        .attr("text-anchor", "middle")
+        .style("opacity", 0.9)
+        .style("pointer-events", "none")
+        .style("text-shadow", `0 1px 2px ${theme.backgroundColor}`);
+
+    // Temp Link Drawing (Visual Feedback)
+    if (isLinking && tempLinkSource && tempLinkTarget) {
+        mainGroup.append("line")
+            .attr("x1", tempLinkSource.x)
+            .attr("y1", tempLinkSource.y)
+            .attr("x2", tempLinkTarget.x)
+            .attr("y2", tempLinkTarget.y)
+            .attr("stroke", theme.humanNodeColor)
+            .attr("stroke-width", 2)
+            .attr("stroke-dasharray", "4,4")
+            .attr("marker-end", "url(#arrowhead-human)")
+            .attr("pointer-events", "none");
+    }
 
     const nodeSelection = mainGroup.append("g")
       .attr("stroke", theme.nodeStrokeColor)
@@ -153,8 +246,8 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({
       .selectAll<SVGCircleElement, GraphNode>("circle")
       .data(nodes)
       .join("circle")
-      .attr("r", d => (d.val || 5) + 5) // Base radius ~10px
-      .attr("fill", d => theme.nodeColor(d))
+      .attr("r", d => (d.val || 5) + 5)
+      .attr("fill", d => getNodeColor(d))
       .attr("cursor", "pointer");
 
     const labelSelection = mainGroup.append("g")
@@ -198,18 +291,15 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({
                 stratifyRoot = roots[0];
             }
 
-            const root = d3.stratify<GraphNode>()
+            const root = stratify<GraphNode>()
                 .id(d => d.id)
                 .parentId(d => parentMap.get(d.id))
                 (stratifiedNodes);
 
             if (layout === 'radial') {
-                const treeLayout = d3.tree<GraphNode>().size([2 * Math.PI, Math.min(width, height) / 2 - 100]);
+                const treeLayout = d3Tree<GraphNode>().size([2 * Math.PI, Math.min(width, height) / 2 - 100]);
                 treeLayout(root);
-                
-                const radialPoint = (x: number, y: number) => {
-                    return [(y = +y) * Math.cos(x -= Math.PI / 2), y * Math.sin(x)];
-                }
+                const radialPoint = (x: number, y: number) => [(y = +y) * Math.cos(x -= Math.PI / 2), y * Math.sin(x)];
 
                 nodes.forEach((n: any) => {
                     const hierNode = root.descendants().find(h => h.id === n.id);
@@ -220,14 +310,12 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({
                     }
                 });
             } else {
-                 // Tree - Horizontal
-                 const treeLayout = d3.tree<GraphNode>().size([height - 100, width - 200]); // Swap for horizontal
+                 const treeLayout = d3Tree<GraphNode>().size([height - 100, width - 200]);
                  treeLayout(root);
-                 
                  nodes.forEach((n: any) => {
                     const hierNode = root.descendants().find(h => h.id === n.id);
                     if (hierNode) {
-                        n.x = hierNode.y + 50; // Swap x/y for horizontal
+                        n.x = hierNode.y + 50;
                         n.y = hierNode.x + 50;
                     }
                  });
@@ -243,35 +331,36 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({
                 .attr("y", d => d.y!)
                 .style("opacity", d => d.id === "__VIRTUAL_ROOT__" ? 0 : 1);
 
-            linkSelection
-                .attr("d", (d: any) => {
-                     // Hide identity links in Tree
+            linkPath.attr("d", (d: any) => {
                      if (d.type === 'identity') return null;
-
                      const sourceNode = nodes.find(n => n.id === (typeof d.source === 'object' ? d.source.id : d.source));
                      const targetNode = nodes.find(n => n.id === (typeof d.target === 'object' ? d.target.id : d.target));
-                     
                      if (!sourceNode || !targetNode || sourceNode.id === "__VIRTUAL_ROOT__") return null;
 
-                     if (layout === 'radial') {
-                         return `M${sourceNode.x},${sourceNode.y} L${targetNode.x},${targetNode.y}`;
-                     }
-                     
-                     // Horizontal Bezier for Hierarchy
+                     if (layout === 'radial') return `M${sourceNode.x},${sourceNode.y} L${targetNode.x},${targetNode.y}`;
                      if (d.type !== 'dependency') {
-                         const generator = d3.linkHorizontal()
-                            .x((d: any) => d.x)
-                            .y((d: any) => d.y);
+                         const generator = linkHorizontal<any, GraphNode>()
+                            .x((d) => d.x || 0)
+                            .y((d) => d.y || 0);
                          return generator({ source: sourceNode, target: targetNode });
                      }
-                     
-                     // Dependencies Curve
                      const dx = targetNode.x! - sourceNode.x!;
                      const dy = targetNode.y! - sourceNode.y!;
                      const dr = Math.sqrt(dx * dx + dy * dy);
                      return `M${sourceNode.x},${sourceNode.y}A${dr},${dr} 0 0,1 ${targetNode.x},${targetNode.y}`;
+                });
+            
+            linkLabel
+                .attr("x", (d: any) => {
+                    const s = nodes.find(n => n.id === (d.source.id || d.source));
+                    const t = nodes.find(n => n.id === (d.target.id || d.target));
+                    return s && t ? (s.x! + t.x!) / 2 : 0;
                 })
-                .style("opacity", (d: any) => d.type === 'identity' ? 0 : null);
+                .attr("y", (d: any) => {
+                    const s = nodes.find(n => n.id === (d.source.id || d.source));
+                    const t = nodes.find(n => n.id === (d.target.id || d.target));
+                    return s && t ? (s.y! + t.y!) / 2 - 5 : 0;
+                });
 
         } catch (e) {
             console.warn("Tree layout failed", e);
@@ -283,60 +372,82 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({
     }
 
     function runForceSimulation() {
-        const simulation = d3.forceSimulation<GraphNode>(nodes)
-            .force("link", d3.forceLink<GraphNode, GraphLink>(links)
+        const simulation = forceSimulation<GraphNode>(nodes)
+            .force("link", forceLink<GraphNode, GraphLink>(links)
                 .id(d => d.id)
                 .distance(d => {
-                    // Weighted Force Logic - UPDATED
-                    if (d.type === 'identity') return 5; // Clump identicals
-                    
-                    // If weight/value is provided (Distance in km), scale it more aggressively
-                    // This creates the "Length" visualization you requested.
-                    if (d.value) return Math.max(50, d.value * 3); 
-                    
-                    return 100; // Default length
+                    if (d.type === 'identity') return 5; 
+                    if (d.value) return Math.max(50, d.value * 4); // Increased multiplier for clarity 
+                    return 120; // Increased default
                 })
             )
-            .force("charge", d3.forceManyBody().strength(-300))
-            .force("center", d3.forceCenter(width / 2, height / 2))
-            .force("collide", d3.forceCollide(30));
+            .force("charge", forceManyBody().strength(-400))
+            .force("center", forceCenter(width / 2, height / 2))
+            .force("collide", forceCollide(35));
 
         simulationRef.current = simulation;
 
-        nodeSelection.call(d3.drag<SVGCircleElement, GraphNode>()
+        nodeSelection.call(drag<SVGCircleElement, GraphNode>()
             .on("start", (event, d) => {
-                if (!event.active) simulation.alphaTarget(0.3).restart();
-                d.fx = d.x;
-                d.fy = d.y;
+                if (event.sourceEvent.shiftKey) {
+                    setIsLinking(true);
+                    setTempLinkSource({ x: d.x!, y: d.y! });
+                    setTempLinkTarget({ x: d.x!, y: d.y! });
+                    // Do NOT restart simulation for linking
+                } else {
+                    if (!event.active) simulation.alphaTarget(0.3).restart();
+                    d.fx = d.x;
+                    d.fy = d.y;
+                }
             })
             .on("drag", (event, d) => {
-                d.fx = event.x;
-                d.fy = event.y;
+                if (isLinking) {
+                    setTempLinkTarget({ x: event.x, y: event.y });
+                } else {
+                    d.fx = event.x;
+                    d.fy = event.y;
+                }
             })
             .on("end", (event, d) => {
-                if (!event.active) simulation.alphaTarget(0);
-                d.fx = null;
-                d.fy = null;
+                if (isLinking) {
+                     // Hit Test
+                     if (onLinkCreate && simulationRef.current) {
+                         // Find the node nearest to the mouse drop
+                         const dropNode = simulationRef.current.find(event.x, event.y, 30); // 30px radius
+                         if (dropNode && dropNode.id !== d.id) {
+                             onLinkCreate(d.id, dropNode.id);
+                         }
+                     }
+
+                     setIsLinking(false);
+                     setTempLinkSource(null);
+                     setTempLinkTarget(null);
+                } else {
+                    if (!event.active) simulation.alphaTarget(0);
+                    d.fx = null;
+                    d.fy = null;
+                }
             })
         );
 
         simulation.on("tick", () => {
-            linkSelection.attr("d", d => {
+            linkPath.attr("d", d => {
                  const sourceNode = d.source as GraphNode;
                  const targetNode = d.target as GraphNode;
                  if (!sourceNode.x || !targetNode.x) return "";
-
                  const sx = sourceNode.x!, sy = sourceNode.y!, tx = targetNode.x!, ty = targetNode.y!;
-                 
-                 // UPDATED: Make dependencies straighter or slightly curved, not huge loops
-                 if (d.type === 'dependency') {
+                 // Make arc slightly more pronounced if it's a dependency
+                 if (d.type === 'dependency' || d.label) { 
                      const dx = tx - sx, dy = ty - sy;
-                     const dr = Math.sqrt(dx * dx + dy * dy) * 1.5; // Flatter curve
+                     const dr = Math.sqrt(dx * dx + dy * dy) * 1.5;
                      return `M${sx},${sy}A${dr},${dr} 0 0,1 ${tx},${ty}`;
                  }
                  return `M${sx},${sy}L${tx},${ty}`;
-            })
-            .style("opacity", (d: any) => d.type === 'identity' ? (layout === 'force' ? 0.2 : 0) : null);
+            });
+
+            linkLabel
+                .attr("x", (d: any) => (d.source.x + d.target.x) / 2)
+                .attr("y", (d: any) => (d.source.y + d.target.y) / 2 - 5);
 
             nodeSelection.attr("cx", d => d.x!).attr("cy", d => d.y!);
             labelSelection.attr("x", d => d.x!).attr("y", d => d.y!);
@@ -354,12 +465,12 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({
       onNodeRightClick(d, event.pageX, event.pageY);
     });
     
-    // Hover for Cross-Highlighting
+    // Hover
     nodeSelection
         .on("mouseenter", (event, d) => {
             if (d.canonicalName) {
                 const identical = nodes.filter(n => n.canonicalName === d.canonicalName && n.id !== d.id);
-                d3.select(event.currentTarget).attr("stroke", "#fff").attr("stroke-width", 3);
+                select(event.currentTarget).attr("stroke", "#fff").attr("stroke-width", 3);
                 if (identical.length > 0) {
                      nodeSelection.filter(n => n.canonicalName === d.canonicalName)
                         .attr("stroke", "#fff").attr("stroke-width", 3)
@@ -369,7 +480,6 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({
             if (onNodeHover) onNodeHover(d);
         })
         .on("mouseleave", (event, d) => {
-            // Reset
             nodeSelection
                 .attr("stroke", theme.nodeStrokeColor).attr("stroke-width", 1.5)
                 .attr("r", (d: any) => (d.val || 5) + 5);
@@ -385,16 +495,14 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({
     return () => {
         if(simulationRef.current) simulationRef.current.stop();
     };
-  }, [data, width, height, theme, layout]);
+  }, [data, width, height, theme, layout, isLinking]);
 
-  // Effects for Search and Path Highlighting
+  // Effects (Highlighting)
   useEffect(() => {
     if (!svgRef.current) return;
-    const svg = d3.select(svgRef.current);
+    const svg = select(svgRef.current);
     const DIMMED = 0.1;
     const FULL = 1;
-    
-    // Check if any path is active
     const isPathActive = highlightedPath && highlightedPath.length > 0;
 
     svg.selectAll("circle").transition().duration(300)
@@ -404,43 +512,66 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({
            return isMatch(d, searchQuery) ? FULL : DIMMED;
        })
        .attr("fill", (d: any) => {
-           if (d && isPathActive && isInPath(d.id)) return "#a855f7"; // Highlight Color
-           return theme.nodeColor(d);
+           if (d && isPathActive && isInPath(d.id)) return "#a855f7";
+           return getNodeColor(d);
        });
 
     svg.selectAll("text").transition().duration(300)
        .style("opacity", (d: any) => {
            if (!d) return DIMMED;
+           if ((d as any).source) return FULL; 
            if (isPathActive) return isInPath(d.id) ? FULL : DIMMED;
            return isMatch(d, searchQuery) ? FULL : DIMMED;
        });
 
     svg.selectAll("path").transition().duration(300)
        .style("opacity", (d: any) => {
-           if (!d) return DIMMED;
-           if (isPathActive) {
-               return isLinkInPath(d) ? 1 : DIMMED;
-           }
+           // Ensure markers don't get hidden by logic intended for links
+           if (!d) return 1; 
+           
+           if (isPathActive) return isLinkInPath(d) ? 1 : DIMMED;
            const sMatch = isMatch(d.source, searchQuery);
            const tMatch = isMatch(d.target, searchQuery);
-           return (sMatch && tMatch) ? (d.type === 'dependency' ? 0.4 : 0.6) : DIMMED;
+           
+           if (d.metadata) return (sMatch && tMatch) ? 0.9 : DIMMED;
+           return (sMatch && tMatch) ? (d.type === 'dependency' ? 0.6 : 0.8) : DIMMED;
        })
-       .attr("stroke", (d: any) => (d && isLinkInPath(d)) ? "#a855f7" : theme.linkColor)
-       .attr("stroke-width", (d: any) => {
-           // Highlighted Path gets thicker, everything else stays elegant/thin
-           if (d && isLinkInPath(d)) return 3;
-           return 1.5; 
+       .attr("stroke", (d: any) => {
+           if (!d) return null; 
+           if (isLinkInPath(d)) return "#a855f7";
+           if (d?.metadata?.creator === 'ai') return theme.aiNodeColor;
+           if (d?.metadata?.creator === 'human') return theme.humanNodeColor;
+           return theme.linkColor;
        })
-       .attr("marker-end", (d: any) => (d && isLinkInPath(d)) ? "url(#arrowhead-highlight)" : (d?.type === 'dependency' ? "url(#arrowhead-dep)" : "url(#arrowhead)"));
+       .attr("marker-end", (d: any) => {
+          if (!d) return null;
+          if (isLinkInPath(d)) return "url(#arrowhead-highlight)";
+          if (d?.metadata?.creator === 'ai') return "url(#arrowhead-ai)";
+          if (d?.metadata?.creator === 'human') return "url(#arrowhead-human)";
+          return d?.type === 'dependency' ? "url(#arrowhead)" : "url(#arrowhead)";
+       });
 
   }, [searchQuery, highlightedPath, data]);
 
   return (
     <div className="w-full h-full overflow-hidden relative shadow-inner" style={{ backgroundColor: theme.backgroundColor }}>
-      <svg ref={svgRef} width={width} height={height} className="cursor-move" id="graph-export-target" />
+      <svg ref={svgRef} width={width} height={height} className={isLinking ? "cursor-crosshair" : "cursor-move"} id="graph-export-target" />
       <div className="absolute bottom-4 left-4 text-xs pointer-events-none opacity-60 flex flex-col gap-1" style={{ color: theme.textColor }}>
          <div><span className="inline-block w-8 h-px align-middle bg-current opacity-70 mr-2"></span> Hierarchy</div>
-         <div><span className="inline-block w-8 h-px align-middle bg-current opacity-40 border-b border-dashed mr-2" style={{ borderBottomStyle: 'dashed' }}></span> Dependency</div>
+         <div><span className="inline-block w-8 h-px align-middle bg-current opacity-60 border-b border-dashed mr-2" style={{ borderBottomStyle: 'dashed' }}></span> Dependency</div>
+         <div><strong className="opacity-100">Shift + Drag</strong> to Link Nodes</div>
+         {/* Provenance Legend */}
+         {data.nodes.some(n => n.metadata) && (
+             <>
+                <div className="mt-2 text-[10px] font-bold uppercase tracking-wider opacity-80">Provenance</div>
+                <div className="flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full" style={{ backgroundColor: theme.aiNodeColor }}></span> AI Generated
+                </div>
+                <div className="flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full" style={{ backgroundColor: theme.humanNodeColor }}></span> Human Annotation
+                </div>
+             </>
+         )}
       </div>
     </div>
   );

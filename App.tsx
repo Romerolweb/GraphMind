@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { Upload, Download, Settings, Sun, Moon, ChevronDown, HelpCircle, FileJson, FileCode, Image as ImageIcon, Search as SearchIcon, X, GitGraph, Share2, Circle, PenTool } from 'lucide-react';
+import { Upload, Download, Settings, Sun, Moon, ChevronDown, HelpCircle, FileJson, FileCode, Image as ImageIcon, Search as SearchIcon, X, GitGraph, Share2, Circle, PenTool, Sparkles } from 'lucide-react';
 import GraphCanvas from './components/GraphCanvas';
 import InfoPanel from './components/InfoPanel';
 import LiveAudioModal from './components/LiveAudioModal';
@@ -7,9 +7,10 @@ import ContextMenu from './components/ContextMenu';
 import DocsModal from './components/DocsModal';
 import ExampleSelector from './components/ExampleSelector';
 import AnalysisPanel from './components/AnalysisPanel';
+import StudyPanel from './components/StudyPanel';
 import { parseFileContent } from './services/parserService';
 import { searchForNodeExplanation } from './services/geminiService';
-import { GraphData, GraphNode, SearchResult, FileType, LayoutType, ExampleGraph } from './types';
+import { GraphData, GraphNode, GraphLink, SearchResult, FileType, LayoutType, ExampleGraph } from './types';
 import { DEFAULT_GRAPH_DATA, DARK_THEME, LIGHT_THEME, LAYOUTS } from './constants';
 import { dump } from 'js-yaml';
 
@@ -21,6 +22,7 @@ const App: React.FC = () => {
   const [showLiveModal, setShowLiveModal] = useState(false);
   const [showDocsModal, setShowDocsModal] = useState(false);
   const [showAnalysisPanel, setShowAnalysisPanel] = useState(false);
+  const [showStudyPanel, setShowStudyPanel] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ x: number, y: number, node: GraphNode } | null>(null);
   const [dimensions, setDimensions] = useState({ width: window.innerWidth, height: window.innerHeight });
   const [themeMode, setThemeMode] = useState<'dark' | 'light'>('dark');
@@ -113,14 +115,17 @@ const App: React.FC = () => {
      if (format === 'json' || format === 'yaml') {
         const cleanNodes = data.nodes.map(n => {
             const { index, x, y, vx, vy, fx, fy, neighbors, explanation, ...rest } = n;
-            return { id: n.id, group: n.group, ...n.data };
+            // Preserve Metadata!
+            return rest; 
         });
 
         const cleanLinks = (data.links || []).filter(l => l).map(l => ({
             source: typeof l.source === 'object' ? (l.source as GraphNode).id : l.source,
             target: typeof l.target === 'object' ? (l.target as GraphNode).id : l.target,
             value: l.value,
-            type: l.type
+            type: l.type,
+            label: l.label, // Preserve Label
+            metadata: l.metadata // Preserve Metadata
         }));
 
         const exportObj = { nodes: cleanNodes, links: cleanLinks };
@@ -223,6 +228,81 @@ const App: React.FC = () => {
     }
   };
 
+  // Human Annotation Logic
+  const handleAnnotate = (sourceNode: GraphNode) => {
+      const name = prompt("Enter the name of the new related concept:");
+      if (!name) return;
+      const relation = prompt("Enter the relationship (e.g., 'is a', 'contains'):") || "related to";
+      
+      // Check if node exists
+      const existingNode = data.nodes.find(n => n.id === name);
+      let newNodes = [...data.nodes];
+      
+      if (!existingNode) {
+          const newNode: GraphNode = {
+              id: name,
+              group: 'annotation',
+              val: 8,
+              metadata: { creator: 'human' }
+          };
+          newNodes.push(newNode);
+      }
+
+      // Check if link exists
+      const linkExists = data.links.some(l => {
+          const s = typeof l.source === 'object' ? (l.source as GraphNode).id : l.source;
+          const t = typeof l.target === 'object' ? (l.target as GraphNode).id : l.target;
+          return s === sourceNode.id && t === name;
+      });
+
+      let newLinks = [...data.links];
+      if (!linkExists) {
+          const newLink: GraphLink = {
+              source: sourceNode.id,
+              target: name,
+              label: relation,
+              type: 'dependency', 
+              metadata: { creator: 'human' },
+              value: 5
+          } as GraphLink;
+          newLinks.push(newLink);
+      }
+
+      setData({
+          nodes: newNodes,
+          links: newLinks
+      });
+  };
+
+  // Visually create link (Shift+Drag)
+  const handleLinkCreate = (sourceId: string, targetId: string) => {
+      // Avoid duplicate links or self-loops
+      if (sourceId === targetId) return;
+      
+      // Check if link exists
+      const exists = data.links.some(l => {
+          const s = typeof l.source === 'object' ? (l.source as GraphNode).id : l.source;
+          const t = typeof l.target === 'object' ? (l.target as GraphNode).id : l.target;
+          return s === sourceId && t === targetId;
+      });
+
+      if (exists) return;
+
+      const newLink: GraphLink = {
+          source: sourceId,
+          target: targetId,
+          type: 'dependency',
+          label: 'related to', // Default label
+          metadata: { creator: 'human' },
+          value: 1
+      } as GraphLink;
+
+      setData(prev => ({
+          ...prev,
+          links: [...prev.links, newLink]
+      }));
+  };
+
   return (
     <div className={`flex flex-col h-screen w-full font-sans transition-colors duration-300`}
          style={{ backgroundColor: currentTheme.backgroundColor, color: currentTheme.textColor }}>
@@ -290,6 +370,15 @@ const App: React.FC = () => {
         </div>
         
         <div className="flex items-center gap-3">
+             {/* Study Mode Button */}
+             <button
+                onClick={() => setShowStudyPanel(!showStudyPanel)}
+                className={`p-2 rounded-full hover:bg-slate-700/20 transition ${showStudyPanel ? 'text-blue-400 bg-blue-500/10' : 'text-slate-400'}`}
+                title="Study Mode: Text-to-Graph"
+             >
+                 <Sparkles size={20} />
+             </button>
+
              <button
                 onClick={() => setShowAnalysisPanel(!showAnalysisPanel)}
                 className={`p-2 rounded-full hover:bg-slate-700/20 transition ${showAnalysisPanel ? 'text-purple-400 bg-purple-500/10' : 'text-slate-400'}`}
@@ -385,6 +474,7 @@ const App: React.FC = () => {
                 setSelectedNode(null);
                 setContextMenu(null);
             }}
+            onLinkCreate={handleLinkCreate}
         />
 
         {selectedNode && !showLiveModal && (
@@ -413,6 +503,17 @@ const App: React.FC = () => {
                 setEndNode={setAnalysisEndNode}
             />
         )}
+        
+        {showStudyPanel && (
+            <StudyPanel 
+                theme={currentTheme}
+                onClose={() => setShowStudyPanel(false)}
+                onGraphGenerated={(newData) => {
+                    setData(newData);
+                    setLayout(LAYOUTS.FORCE as LayoutType); // Force layout is best for knowledge graphs
+                }}
+            />
+        )}
 
         <ExampleSelector onSelect={loadExample} theme={currentTheme} />
       </main>
@@ -422,7 +523,10 @@ const App: React.FC = () => {
             x={contextMenu.x}
             y={contextMenu.y}
             node={contextMenu.node}
-            onSearch={() => handleFetchExplanation(contextMenu.node)}
+            onSearch={() => {
+                setSelectedNode(contextMenu.node); // Ensure panel opens
+                handleFetchExplanation(contextMenu.node);
+            }}
             onVoice={startVoiceSession}
             onViewInfo={() => {
                 setSelectedNode(contextMenu.node);
@@ -436,6 +540,7 @@ const App: React.FC = () => {
                 setAnalysisEndNode(contextMenu.node.id);
                 setShowAnalysisPanel(true);
             }}
+            onAnnotate={() => handleAnnotate(contextMenu.node)}
             onClose={() => setContextMenu(null)}
           />
       )}

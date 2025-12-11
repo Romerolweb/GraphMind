@@ -211,7 +211,9 @@ children:
                 >
                     <div className="p-4 bg-slate-700/10 border-b flex items-center gap-2" style={{ borderColor: theme.linkColor }}>
                     {ex.icon}
-                    <span className="font-bold text-sm">{ex.title}</span>
+                    <span className="font-boADR-001: Visualizing Directionality
+ Visualizing Directionality
+ld text-sm">{ex.title}</span>
                     <span className="ml-auto text-[10px] px-2 py-0.5 rounded bg-slate-500/20 uppercase font-mono font-bold">
                         {ex.format}
                     </span>

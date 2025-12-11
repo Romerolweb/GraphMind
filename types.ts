@@ -1,6 +1,6 @@
-import { SimulationNodeDatum, SimulationLinkDatum } from 'd3';
+import * as d3 from 'd3';
 
-export interface GraphNode extends SimulationNodeDatum {
+export interface GraphNode extends d3.SimulationNodeDatum {
   id: string;
   group?: string;
   val?: number; // influence size
@@ -12,6 +12,13 @@ export interface GraphNode extends SimulationNodeDatum {
   
   // Persisted AI Explanation
   explanation?: SearchResult;
+
+  // Study Mode / Provenance
+  metadata?: {
+    creator: 'ai' | 'human';
+    timestamp?: number;
+    sourceIndex?: [number, number]; // index in source text
+  };
 
   // D3 simulation properties
   index?: number;
@@ -25,12 +32,18 @@ export interface GraphNode extends SimulationNodeDatum {
 
 export type LinkType = 'hierarchy' | 'dependency' | 'identity';
 
-export interface GraphLink extends SimulationLinkDatum<GraphNode> {
+export interface GraphLink extends d3.SimulationLinkDatum<GraphNode> {
   source: string | GraphNode;
   target: string | GraphNode;
   value?: number;
   type?: LinkType; 
+  label?: string; // Semantic predicate (e.g., "eats", "is a")
   index?: number;
+  
+  // Study Mode / Provenance
+  metadata?: {
+    creator: 'ai' | 'human';
+  };
 }
 
 export interface GraphData {
@@ -69,6 +82,9 @@ export interface GraphTheme {
   textColor: string;
   nodeStrokeColor: string;
   fontFamily: string;
+  // Study Mode Specifics
+  aiNodeColor: string;
+  humanNodeColor: string;
 }
 
 export interface ExampleGraph {

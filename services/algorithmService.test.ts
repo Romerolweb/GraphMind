@@ -1,4 +1,4 @@
-import { bfsShortestPath, dijkstraShortestPath, findLongestPathDAG } from './algorithmService';
+import { bfsShortestPath, dijkstraShortestPath, findLongestPath } from './algorithmService';
 import { GraphData } from '../types';
 
 // Declare test runner globals to fix TypeScript errors
@@ -73,10 +73,9 @@ describe('Graph Algorithms', () => {
         });
     });
 
-    describe('Longest Path (DAG)', () => {
-        test('Should find critical path', () => {
+    describe('Longest Path', () => {
+        test('Should find critical path in DAG', () => {
             const data = createGraph();
-            // Longest path: A -> D -> C (Steps are equal to A->B->C but if weights ignored, steps are same)
             // Let's make it clearer
             const dagData: GraphData = {
                 nodes: [{id:'1'}, {id:'2'}, {id:'3'}, {id:'4'}],
@@ -88,11 +87,11 @@ describe('Graph Algorithms', () => {
                 ]
             } as any;
 
-            const path = findLongestPathDAG(dagData, '1', '4');
+            const path = findLongestPath(dagData, '1', '4');
             expect(path).toEqual(['1', '3', '2', '4']);
         });
 
-        test('Should throw error on cycle', () => {
+        test('Should find simple path in cycle (Robustness)', () => {
              const cyclicData: GraphData = {
                 nodes: [{id:'1'}, {id:'2'}],
                 links: [
@@ -101,9 +100,9 @@ describe('Graph Algorithms', () => {
                 ]
             } as any;
             
-            expect(() => {
-                findLongestPathDAG(cyclicData, '1', '2');
-            }).toThrow(/Cycle detected/);
+            // Should not throw, should return simple path [1, 2]
+            const path = findLongestPath(cyclicData, '1', '2');
+            expect(path).toEqual(['1', '2']);
         });
     });
 });

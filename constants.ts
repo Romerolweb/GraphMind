@@ -38,7 +38,9 @@ export const DARK_THEME: GraphTheme = {
   linkColor: '#94a3b8',
   textColor: '#e2e8f0',
   nodeStrokeColor: '#ffffff',
-  fontFamily: 'ui-sans-serif, system-ui, sans-serif'
+  fontFamily: 'ui-sans-serif, system-ui, sans-serif',
+  aiNodeColor: '#22d3ee', // Cyan-400
+  humanNodeColor: '#fb923c', // Orange-400
 };
 
 export const LIGHT_THEME: GraphTheme = {
@@ -52,5 +54,7 @@ export const LIGHT_THEME: GraphTheme = {
   linkColor: '#cbd5e1',
   textColor: '#1e293b',
   nodeStrokeColor: '#1e293b',
-  fontFamily: 'ui-sans-serif, system-ui, sans-serif'
+  fontFamily: 'ui-sans-serif, system-ui, sans-serif',
+  aiNodeColor: '#06b6d4', // Cyan-500
+  humanNodeColor: '#f97316', // Orange-500
 };

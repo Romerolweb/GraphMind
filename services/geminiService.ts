@@ -1,6 +1,6 @@
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI, Type } from "@google/genai";
 import { GEMINI_SEARCH_MODEL, GEMINI_LIVE_MODEL } from '../constants';
-import { SearchResult } from '../types';
+import { SearchResult, GraphData } from '../types';
 
 export const searchForNodeExplanation = async (nodeId: string, context?: any): Promise<SearchResult> => {
   if (!process.env.API_KEY) {
@@ -36,6 +36,127 @@ export const searchForNodeExplanation = async (nodeId: string, context?: any): P
     console.error("Gemini Search Error:", error);
     return { text: "Error fetching explanation. Please try again.", sources: [] };
   }
+};
+
+export const generateKnowledgeGraph = async (inputText: string, mode: 'full' | 'entities' = 'full'): Promise<GraphData> => {
+    if (!process.env.API_KEY) throw new Error("API Key not found");
+    const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+
+    let prompt = '';
+    let responseSchema: any = {};
+
+    if (mode === 'entities') {
+        prompt = `
+          You are an objective Entity Extractor.
+          Analyze the following text and extract distinct concepts/entities (Nodes).
+          Do NOT extract relationships.
+          
+          Text: "${inputText}"
+          
+          Rules:
+          1. Create a Node for every distinct concept/entity.
+          2. Do not hallucinate. Only use information provided in the text.
+          
+          Output JSON format:
+          {
+            "nodes": [{ "id": "ConceptName", "group": "concept" }]
+          }
+        `;
+        responseSchema = {
+            type: Type.OBJECT,
+            properties: {
+                nodes: {
+                    type: Type.ARRAY,
+                    items: {
+                        type: Type.OBJECT,
+                        properties: {
+                            id: { type: Type.STRING },
+                            group: { type: Type.STRING }
+                        },
+                        required: ["id", "group"]
+                    }
+                }
+            }
+        };
+    } else {
+        prompt = `
+          You are an objective Knowledge Graph extractor.
+          Analyze the following text and extract entities (Nodes) and relationships (Links).
+          
+          Text: "${inputText}"
+          
+          Rules:
+          1. Create a Node for every distinct concept/entity.
+          2. Create a Link for every relationship.
+          3. The 'label' of the link should be the predicate (e.g., 'eats', 'lives in', 'is a part of').
+          4. Do not hallucinate. Only use information provided in the text.
+          
+          Output JSON format:
+          {
+            "nodes": [{ "id": "ConceptName", "group": "concept" }],
+            "links": [{ "source": "ConceptName", "target": "OtherConcept", "label": "predicate" }]
+          }
+        `;
+        responseSchema = {
+            type: Type.OBJECT,
+            properties: {
+                nodes: {
+                    type: Type.ARRAY,
+                    items: {
+                        type: Type.OBJECT,
+                        properties: {
+                            id: { type: Type.STRING },
+                            group: { type: Type.STRING }
+                        },
+                        required: ["id", "group"]
+                    }
+                },
+                links: {
+                    type: Type.ARRAY,
+                    items: {
+                        type: Type.OBJECT,
+                        properties: {
+                            source: { type: Type.STRING },
+                            target: { type: Type.STRING },
+                            label: { type: Type.STRING }
+                        },
+                        required: ["source", "target", "label"]
+                    }
+                }
+            }
+        };
+    }
+
+    try {
+        const response = await ai.models.generateContent({
+            model: GEMINI_SEARCH_MODEL,
+            contents: prompt,
+            config: {
+                responseMimeType: "application/json",
+                responseSchema: responseSchema
+            }
+        });
+
+        const raw = JSON.parse(response.text || "{}");
+        
+        // Post-process to add Provenance Metadata
+        const nodes = (raw.nodes || []).map((n: any) => ({
+            ...n,
+            val: 10,
+            metadata: { creator: 'ai' }
+        }));
+        
+        const links = (raw.links || []).map((l: any) => ({
+            ...l,
+            type: 'dependency', // Standard directional link
+            metadata: { creator: 'ai' }
+        }));
+
+        return { nodes, links };
+    } catch (e) {
+        console.error("Extraction Failed", e);
+        throw new Error("Failed to generate graph from text.");
+    }
 };
 
 // --- Live Audio Utilities ---

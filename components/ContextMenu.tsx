@@ -1,5 +1,5 @@
 import React from 'react';
-import { Mic, Search, BookOpen, Flag, Target } from 'lucide-react';
+import { Mic, Search, BookOpen, Flag, Target, GitPullRequest } from 'lucide-react';
 import { GraphNode } from '../types';
 
 interface ContextMenuProps {
@@ -11,11 +11,12 @@ interface ContextMenuProps {
   onViewInfo: () => void;
   onSetStartNode: () => void;
   onSetEndNode: () => void;
+  onAnnotate: () => void; // New Action
   onClose: () => void;
 }
 
 const ContextMenu: React.FC<ContextMenuProps> = ({ 
-    x, y, node, onSearch, onVoice, onViewInfo, onSetStartNode, onSetEndNode, onClose 
+    x, y, node, onSearch, onVoice, onViewInfo, onSetStartNode, onSetEndNode, onAnnotate, onClose 
 }) => {
   const hasStoredInfo = !!node.explanation;
 
@@ -46,6 +47,17 @@ const ContextMenu: React.FC<ContextMenuProps> = ({
             Set as End Node
         </button>
         
+        <div className="border-t border-slate-700 my-1"></div>
+
+        {/* Annotation */}
+        <button 
+            onClick={() => { onAnnotate(); onClose(); }}
+            className="w-full text-left px-4 py-2 text-sm text-slate-200 hover:bg-slate-700 flex items-center gap-2 transition"
+        >
+            <GitPullRequest size={14} className="text-orange-400" />
+            Add Related Concept
+        </button>
+
         <div className="border-t border-slate-700 my-1"></div>
 
         {hasStoredInfo && (
