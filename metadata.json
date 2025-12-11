@@ -1,0 +1,7 @@
+{
+  "name": "GraphMind Visualizer",
+  "description": "A universal graph visualization tool powered by Gemini AI. Upload JSON/YAML dependency graphs, knowledge graphs, or trees. Features Google Search grounding for node explanations and real-time voice interaction via Gemini Live API.",
+  "requestFramePermissions": [
+    "microphone"
+  ]
+}
