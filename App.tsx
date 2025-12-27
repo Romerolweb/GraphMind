@@ -1,3 +1,4 @@
+
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { Upload, Download, Settings, Sun, Moon, ChevronDown, HelpCircle, FileJson, FileCode, Image as ImageIcon, Search as SearchIcon, X, GitGraph, Share2, Circle, PenTool, Sparkles } from 'lucide-react';
 import GraphCanvas from './components/GraphCanvas';
@@ -8,13 +9,15 @@ import DocsModal from './components/DocsModal';
 import ExampleSelector from './components/ExampleSelector';
 import AnalysisPanel from './components/AnalysisPanel';
 import StudyPanel from './components/StudyPanel';
+import AuthStatus from './components/Auth/AuthStatus';
+import { AuthProvider } from './context/AuthContext';
 import { parseFileContent } from './services/parserService';
 import { searchForNodeExplanation } from './services/geminiService';
 import { GraphData, GraphNode, GraphLink, SearchResult, FileType, LayoutType, ExampleGraph } from './types';
 import { DEFAULT_GRAPH_DATA, DARK_THEME, LIGHT_THEME, LAYOUTS } from './constants';
 import { dump } from 'js-yaml';
 
-const App: React.FC = () => {
+const AppContent: React.FC = () => {
   const [data, setData] = useState<GraphData>(DEFAULT_GRAPH_DATA);
   const [selectedNode, setSelectedNode] = useState<GraphNode | null>(null);
   const [searchResult, setSearchResult] = useState<SearchResult | null>(null);
@@ -53,14 +56,13 @@ const App: React.FC = () => {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  // Compute neighbors for the selected node to pass to context
   const selectedNodeNeighbors = useMemo(() => {
     if (!selectedNode) return [];
     const connectedIds = new Set<string>();
     
     if (data.links) {
         data.links.forEach(l => {
-          if (!l) return; // skip null/undefined
+          if (!l) return;
           const sourceId = typeof l.source === 'object' ? (l.source as GraphNode).id : l.source as string;
           const targetId = typeof l.target === 'object' ? (l.target as GraphNode).id : l.target as string;
           
@@ -111,11 +113,9 @@ const App: React.FC = () => {
   const handleExport = (format: 'png' | 'jpeg' | 'svg' | 'json' | 'yaml') => {
      setShowExportMenu(false);
 
-     // Data Export
      if (format === 'json' || format === 'yaml') {
         const cleanNodes = data.nodes.map(n => {
             const { index, x, y, vx, vy, fx, fy, neighbors, explanation, ...rest } = n;
-            // Preserve Metadata!
             return rest; 
         });
 
@@ -124,8 +124,8 @@ const App: React.FC = () => {
             target: typeof l.target === 'object' ? (l.target as GraphNode).id : l.target,
             value: l.value,
             type: l.type,
-            label: l.label, // Preserve Label
-            metadata: l.metadata // Preserve Metadata
+            label: l.label,
+            metadata: l.metadata
         }));
 
         const exportObj = { nodes: cleanNodes, links: cleanLinks };
@@ -150,7 +150,6 @@ const App: React.FC = () => {
         return;
      }
 
-     // Image Export
      const svg = document.getElementById('graph-export-target');
      if (!svg) return;
      
@@ -228,13 +227,11 @@ const App: React.FC = () => {
     }
   };
 
-  // Human Annotation Logic
   const handleAnnotate = (sourceNode: GraphNode) => {
       const name = prompt("Enter the name of the new related concept:");
       if (!name) return;
       const relation = prompt("Enter the relationship (e.g., 'is a', 'contains'):") || "related to";
       
-      // Check if node exists
       const existingNode = data.nodes.find(n => n.id === name);
       let newNodes = [...data.nodes];
       
@@ -248,7 +245,6 @@ const App: React.FC = () => {
           newNodes.push(newNode);
       }
 
-      // Check if link exists
       const linkExists = data.links.some(l => {
           const s = typeof l.source === 'object' ? (l.source as GraphNode).id : l.source;
           const t = typeof l.target === 'object' ? (l.target as GraphNode).id : l.target;
@@ -274,12 +270,9 @@ const App: React.FC = () => {
       });
   };
 
-  // Visually create link (Shift+Drag)
   const handleLinkCreate = (sourceId: string, targetId: string) => {
-      // Avoid duplicate links or self-loops
       if (sourceId === targetId) return;
       
-      // Check if link exists
       const exists = data.links.some(l => {
           const s = typeof l.source === 'object' ? (l.source as GraphNode).id : l.source;
           const t = typeof l.target === 'object' ? (l.target as GraphNode).id : l.target;
@@ -292,7 +285,7 @@ const App: React.FC = () => {
           source: sourceId,
           target: targetId,
           type: 'dependency',
-          label: 'related to', // Default label
+          label: 'related to', 
           metadata: { creator: 'human' },
           value: 1
       } as GraphLink;
@@ -307,7 +300,6 @@ const App: React.FC = () => {
     <div className={`flex flex-col h-screen w-full font-sans transition-colors duration-300`}
          style={{ backgroundColor: currentTheme.backgroundColor, color: currentTheme.textColor }}>
       
-      {/* Header */}
       <header className="h-16 border-b flex items-center justify-between px-6 shrink-0 z-10 relative shadow-sm"
               style={{ borderColor: themeMode === 'dark' ? '#1e293b' : '#e2e8f0', backgroundColor: currentTheme.backgroundColor }}>
         <div className="flex items-center gap-2 mr-4">
@@ -317,148 +309,69 @@ const App: React.FC = () => {
             <h1 className="text-xl font-bold tracking-tight hidden md:block">GraphMind</h1>
         </div>
 
-        {/* Layout Selector */}
         <div className="flex bg-slate-500/10 rounded-lg p-1 mr-4 border border-slate-500/20">
              <button 
                 onClick={() => setLayout(LAYOUTS.FORCE as LayoutType)}
                 className={`p-1.5 rounded-md transition ${layout === LAYOUTS.FORCE ? 'bg-blue-600 text-white shadow' : 'text-slate-400 hover:text-slate-200'}`}
-                title="Force Directed: Network & Clusters"
+                title="Force Directed"
              >
                  <Share2 size={16} />
              </button>
              <button 
                 onClick={() => setLayout(LAYOUTS.TREE as LayoutType)}
                 className={`p-1.5 rounded-md transition ${layout === LAYOUTS.TREE ? 'bg-blue-600 text-white shadow' : 'text-slate-400 hover:text-slate-200'}`}
-                title="Tree: Strict Hierarchy"
+                title="Tree"
              >
                  <GitGraph size={16} />
              </button>
              <button 
                 onClick={() => setLayout(LAYOUTS.RADIAL as LayoutType)}
                 className={`p-1.5 rounded-md transition ${layout === LAYOUTS.RADIAL ? 'bg-blue-600 text-white shadow' : 'text-slate-400 hover:text-slate-200'}`}
-                title="Radial: Circular Compact View"
+                title="Radial"
              >
                  <Circle size={16} />
              </button>
         </div>
 
-        {/* Search Bar */}
-        <div className="flex-1 max-w-lg mx-4 relative hidden sm:block">
+        <div className="flex-1 max-w-sm mx-4 relative hidden sm:block">
             <div className="relative">
-                <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+                <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
                 <input 
                     type="text" 
-                    placeholder="Search nodes..." 
+                    placeholder="Search..." 
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    className="w-full pl-10 pr-10 py-2 rounded-lg text-sm transition-all outline-none focus:ring-2 focus:ring-blue-500/50"
+                    className="w-full pl-9 pr-9 py-1.5 rounded-lg text-sm transition-all outline-none focus:ring-2 focus:ring-blue-500/50"
                     style={{ 
                         backgroundColor: themeMode === 'dark' ? '#0f172a' : '#f8fafc', 
                         border: `1px solid ${themeMode === 'dark' ? '#334155' : '#cbd5e1'}`,
                         color: themeMode === 'dark' ? '#f1f5f9' : '#1e293b'
                     }}
                 />
-                {searchQuery && (
-                    <button 
-                        onClick={() => setSearchQuery('')}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                    >
-                        <X size={14} />
-                    </button>
-                )}
             </div>
         </div>
         
         <div className="flex items-center gap-3">
-             {/* Study Mode Button */}
-             <button
-                onClick={() => setShowStudyPanel(!showStudyPanel)}
-                className={`p-2 rounded-full hover:bg-slate-700/20 transition ${showStudyPanel ? 'text-blue-400 bg-blue-500/10' : 'text-slate-400'}`}
-                title="Study Mode: Text-to-Graph"
-             >
-                 <Sparkles size={20} />
+             <button onClick={() => setShowStudyPanel(!showStudyPanel)} className={`p-2 rounded-full hover:bg-slate-700/20 transition ${showStudyPanel ? 'text-blue-400 bg-blue-500/10' : 'text-slate-400'}`} title="Study Mode">
+                 <Sparkles size={18} />
+             </button>
+             <button onClick={() => setShowAnalysisPanel(!showAnalysisPanel)} className={`p-2 rounded-full hover:bg-slate-700/20 transition ${showAnalysisPanel ? 'text-purple-400 bg-purple-500/10' : 'text-slate-400'}`} title="Analysis">
+                 <PenTool size={18} />
+             </button>
+             <button onClick={() => setShowDocsModal(true)} className="p-2 rounded-full hover:bg-slate-700/20 transition text-slate-400" title="Help">
+                 <HelpCircle size={18} />
              </button>
 
-             <button
-                onClick={() => setShowAnalysisPanel(!showAnalysisPanel)}
-                className={`p-2 rounded-full hover:bg-slate-700/20 transition ${showAnalysisPanel ? 'text-purple-400 bg-purple-500/10' : 'text-slate-400'}`}
-                title="Graph Tools (Algorithms)"
-             >
-                 <PenTool size={20} />
-             </button>
+             <div className="h-6 w-px bg-slate-700 mx-1 hidden md:block"></div>
 
-             <button
-                onClick={() => setShowDocsModal(true)}
-                className="p-2 rounded-full hover:bg-slate-700/20 transition text-blue-400 hover:text-blue-500"
-                title="Documentation & Help"
-             >
-                 <HelpCircle size={22} />
-             </button>
+             <AuthStatus />
 
-             <label className="flex items-center gap-2 px-3 py-2 rounded-md cursor-pointer text-sm font-medium transition border opacity-90 hover:opacity-100"
-                    style={{ backgroundColor: themeMode === 'dark' ? '#1e293b' : '#f1f5f9', borderColor: themeMode === 'dark' ? '#334155' : '#cbd5e1' }}>
-                <Upload size={16} />
-                <span className="hidden lg:inline">Import</span>
-                <input type="file" className="hidden" accept=".json,.yaml,.yml,.txt" onChange={handleFileUpload} />
-             </label>
-
-             <div className="relative">
-                 <button 
-                    onClick={() => setShowExportMenu(!showExportMenu)}
-                    className="flex items-center gap-2 px-3 py-2 rounded-md text-sm font-medium transition border opacity-90 hover:opacity-100"
-                    style={{ backgroundColor: themeMode === 'dark' ? '#1e293b' : '#f1f5f9', borderColor: themeMode === 'dark' ? '#334155' : '#cbd5e1' }}
-                 >
-                    <Download size={16} />
-                    <span className="hidden lg:inline">Export</span>
-                    <ChevronDown size={14} />
-                 </button>
-                 {showExportMenu && (
-                     <div className="absolute right-0 mt-2 w-56 rounded-md shadow-lg ring-1 ring-black ring-opacity-5 z-50 overflow-hidden"
-                          style={{ backgroundColor: themeMode === 'dark' ? '#1e293b' : '#ffffff', border: `1px solid ${themeMode === 'dark' ? '#334155' : '#e2e8f0'}` }}>
-                         <div className="p-2 text-xs font-semibold text-slate-500 uppercase tracking-wider">Image</div>
-                         {[
-                             { label: 'PNG', fmt: 'png', icon: <ImageIcon size={14} /> },
-                             { label: 'SVG', fmt: 'svg', icon: <ImageIcon size={14} /> }
-                         ].map((item) => (
-                             <button
-                                key={item.fmt}
-                                onClick={() => handleExport(item.fmt as any)}
-                                className="w-full text-left px-4 py-2 text-sm hover:bg-blue-500 hover:text-white transition-colors flex items-center gap-2"
-                             >
-                                 {item.icon}
-                                 {item.label}
-                             </button>
-                         ))}
-                         <div className="border-t my-1" style={{ borderColor: themeMode === 'dark' ? '#334155' : '#e2e8f0' }}></div>
-                         <div className="p-2 text-xs font-semibold text-slate-500 uppercase tracking-wider">Data</div>
-                         {[
-                             { label: 'JSON', fmt: 'json', icon: <FileJson size={14} /> },
-                             { label: 'YAML', fmt: 'yaml', icon: <FileCode size={14} /> }
-                         ].map((item) => (
-                             <button
-                                key={item.fmt}
-                                onClick={() => handleExport(item.fmt as any)}
-                                className="w-full text-left px-4 py-2 text-sm hover:bg-emerald-600 hover:text-white transition-colors flex items-center gap-2"
-                             >
-                                 {item.icon}
-                                 {item.label}
-                             </button>
-                         ))}
-                     </div>
-                 )}
-             </div>
-
-             <button 
-                onClick={() => setThemeMode(prev => prev === 'dark' ? 'light' : 'dark')}
-                className="p-2 rounded-full hover:bg-slate-700/20 transition"
-                title="Toggle Theme"
-             >
-                 {themeMode === 'dark' ? <Sun size={20} /> : <Moon size={20} />}
+             <button onClick={() => setThemeMode(prev => prev === 'dark' ? 'light' : 'dark')} className="p-2 rounded-full hover:bg-slate-700/20 transition text-slate-400">
+                 {themeMode === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
              </button>
         </div>
       </header>
 
-      {/* Main Workspace */}
       <main className="flex-1 relative overflow-hidden" ref={containerRef}>
         <GraphCanvas 
             data={data}
@@ -490,12 +403,7 @@ const App: React.FC = () => {
             <AnalysisPanel 
                 data={data}
                 theme={currentTheme}
-                onClose={() => {
-                    setShowAnalysisPanel(false);
-                    setHighlightedPath(null);
-                    setAnalysisStartNode('');
-                    setAnalysisEndNode('');
-                }}
+                onClose={() => setShowAnalysisPanel(false)}
                 onPathFound={(path) => setHighlightedPath(path)}
                 startNode={analysisStartNode}
                 endNode={analysisEndNode}
@@ -510,7 +418,7 @@ const App: React.FC = () => {
                 onClose={() => setShowStudyPanel(false)}
                 onGraphGenerated={(newData) => {
                     setData(newData);
-                    setLayout(LAYOUTS.FORCE as LayoutType); // Force layout is best for knowledge graphs
+                    setLayout(LAYOUTS.FORCE as LayoutType);
                 }}
             />
         )}
@@ -524,7 +432,7 @@ const App: React.FC = () => {
             y={contextMenu.y}
             node={contextMenu.node}
             onSearch={() => {
-                setSelectedNode(contextMenu.node); // Ensure panel opens
+                setSelectedNode(contextMenu.node);
                 handleFetchExplanation(contextMenu.node);
             }}
             onVoice={startVoiceSession}
@@ -553,14 +461,15 @@ const App: React.FC = () => {
           />
       )}
 
-      {showDocsModal && (
-          <DocsModal 
-            onClose={() => setShowDocsModal(false)}
-            theme={currentTheme}
-          />
-      )}
+      {showDocsModal && <DocsModal onClose={() => setShowDocsModal(false)} theme={currentTheme} />}
     </div>
   );
 };
+
+const App: React.FC = () => (
+  <AuthProvider>
+    <AppContent />
+  </AuthProvider>
+);
 
 export default App;

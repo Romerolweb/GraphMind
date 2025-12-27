@@ -86,10 +86,11 @@ export const generateKnowledgeGraph = async (inputText: string, mode: 'full' | '
           Text: "${inputText}"
           
           Rules:
-          1. Create a Node for every distinct concept/entity.
-          2. Create a Link for every relationship.
-          3. The 'label' of the link should be the predicate (e.g., 'eats', 'lives in', 'is a part of').
-          4. Do not hallucinate. Only use information provided in the text.
+          1. Create a Node for every distinct concept, person, object, or place.
+          2. Create a Link for every relationship, action, or state-of-being defined in the text.
+          3. CRITICAL: The 'source' and 'target' fields in the links MUST EXACTLY MATCH the 'id' fields of the generated nodes.
+          4. The 'label' of the link should be the predicate (e.g., 'eats', 'lives in', 'is', 'was', 'became').
+          5. Do not leave nodes disconnected if a relationship exists in the text.
           
           Output JSON format:
           {
@@ -146,6 +147,7 @@ export const generateKnowledgeGraph = async (inputText: string, mode: 'full' | '
             metadata: { creator: 'ai' }
         }));
         
+        // Post-process links to ensure type and metadata
         const links = (raw.links || []).map((l: any) => ({
             ...l,
             type: 'dependency', // Standard directional link
